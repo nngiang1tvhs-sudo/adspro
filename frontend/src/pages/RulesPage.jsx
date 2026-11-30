@@ -1,10 +1,10 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import PlatformTabs from '../components/PlatformTabs';
 import { rulesApi, dashboardApi, campaignsApi } from '../services/api';
 import { PLATFORM_LABELS, timeAgo } from '../utils/helpers';
 import toast from 'react-hot-toast';
 import { makeRuleRunResult, makeRuleRunError, getRuleRunSummary, groupRuleRunDetails } from '../utils/ruleRunResult';
-import { Plus, Edit, Trash2, Play, X, Power, Mail, Clock, AlertCircle, Search, CheckSquare, Copy } from 'lucide-react';
+import { Plus, Edit, Trash2, Play, X, Power, Mail, Clock, AlertCircle, Search, CheckSquare, Copy, ChevronDown } from 'lucide-react';
 
 const METRICS_BY_PLATFORM = {
   google: [
@@ -167,6 +167,20 @@ export default function RulesPage() {
   const [filterByGroup, setFilterByGroup] = useState(false);
   const [selectedGroups, setSelectedGroups] = useState([]);
   const [groupSearch, setGroupSearch] = useState('');
+  const groupPickerRef = useRef(null);
+
+  useEffect(() => {
+    const closeGroupPicker = (event) => {
+      const picker = groupPickerRef.current;
+      if (picker?.open && !picker.contains(event.target)) picker.open = false;
+    };
+    document.addEventListener('pointerdown', closeGroupPicker);
+    document.addEventListener('focusin', closeGroupPicker);
+    return () => {
+      document.removeEventListener('pointerdown', closeGroupPicker);
+      document.removeEventListener('focusin', closeGroupPicker);
+    };
+  }, []);
   const [loading, setLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingRule, setEditingRule] = useState(null);
@@ -313,57 +327,108 @@ export default function RulesPage() {
       </div>
 
       {platform === 'google' && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" aria-pressed={!filterByGroup} onClick={() => setFilterByGroup(false)}
-            className={`btn btn-sm ${filterByGroup ? 'btn-outline' : 'btn-primary'}`}>
-            Tất cả nhóm
-          </button>
-          <button type="button" aria-pressed={filterByGroup} onClick={() => setFilterByGroup(true)}
-            className={`btn btn-sm ${filterByGroup ? 'btn-primary' : 'btn-outline'}`}>
-            Lọc theo nhóm
-          </button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+          <div role="group" aria-label="Chế độ xem nhóm" className="inline-flex rounded-lg bg-slate-100 p-1">
+            <button type="button" aria-pressed={!filterByGroup} onClick={() => setFilterByGroup(false)}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium ${filterByGroup ? 'text-slate-600 hover:text-slate-900' : 'bg-white text-blue-700 shadow-sm'}`}>
+              Tất cả nhóm
+            </button>
+            <button type="button" aria-pressed={filterByGroup} onClick={() => setFilterByGroup(true)}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium ${filterByGroup ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
+              Lọc theo nhóm
+            </button>
+          </div>
           {filterByGroup && (
-            <details className="w-full sm:w-auto">
-              <summary className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                Chọn nhóm ({selectedGroups.length} đã chọn)
-              </summary>
-              <div className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-white p-3 sm:w-72">
-                <input
-                  type="search"
-                  aria-label="Tìm tên nhóm"
-                  placeholder="Tìm tên nhóm"
-                  value={groupSearch}
-                  onChange={(e) => setGroupSearch(e.target.value)}
-                  className="input py-2"
-                />
-                {selectedGroups.length > 0 && (
-                  <button type="button" className="btn btn-outline btn-sm" onClick={() => setSelectedGroups([])}>
-                    Bỏ chọn tất cả
-                  </button>
-                )}
-                <div className="max-h-56 space-y-1 overflow-y-auto">
-                  {matchingGroups.length === 0 && (
-                    <p className="text-sm text-slate-500">Không tìm thấy nhóm</p>
-                  )}
-                  {matchingGroups.map(([name, groupRules]) => (
-                    <label key={name} className="flex cursor-pointer items-start gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50">
+            <>
+              <details
+                ref={groupPickerRef}
+                className="group relative w-full sm:w-auto"
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && event.currentTarget.open) {
+                    event.stopPropagation();
+                    event.currentTarget.open = false;
+                    event.currentTarget.querySelector('summary')?.focus();
+                  }
+                }}
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:border-blue-300 [&::-webkit-details-marker]:hidden">
+                  Chọn nhóm
+                  <ChevronDown size={15} aria-hidden="true" className="text-slate-500 group-open:rotate-180" />
+                </summary>
+                <div className="absolute left-0 top-full z-30 mt-2 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl sm:w-80">
+                  <div className="border-b border-slate-100 p-3">
+                    <div className="relative">
+                      <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                       <input
-                        type="checkbox"
-                        className="mt-1"
-                        checked={selectedGroups.includes(name)}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setSelectedGroups(current => checked
-                            ? [...current, name]
-                            : current.filter(group => group !== name));
-                        }}
+                        type="search"
+                        aria-label="Tìm tên nhóm"
+                        placeholder="Tìm tên nhóm"
+                        value={groupSearch}
+                        onChange={(event) => setGroupSearch(event.target.value)}
+                        className="input py-2 pl-9"
                       />
-                      <span>{name || 'Chưa có nhóm'} ({groupRules.length})</span>
-                    </label>
-                  ))}
+                    </div>
+                  </div>
+                  <div className="max-h-56 space-y-0.5 overflow-y-auto p-2">
+                    {matchingGroups.length === 0 && (
+                      <p className="px-2 py-3 text-sm text-slate-500">Không tìm thấy nhóm</p>
+                    )}
+                    {matchingGroups.map(([name, groupRules]) => {
+                      const checked = selectedGroups.includes(name);
+                      return (
+                        <label key={name} className={`flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm ${checked ? 'bg-blue-50 text-blue-800' : 'text-slate-700 hover:bg-slate-50'}`}>
+                          <input
+                            type="checkbox"
+                            className="size-4 shrink-0 accent-blue-600"
+                            checked={checked}
+                            onChange={(event) => {
+                              const isChecked = event.target.checked;
+                              setSelectedGroups(current => isChecked
+                                ? [...current, name]
+                                : current.filter(group => group !== name));
+                            }}
+                          />
+                          <span className="min-w-0 flex-1 break-words">{name || 'Chưa có nhóm'}</span>
+                          <span className="text-xs tabular-nums text-slate-500">{groupRules.length}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-3 py-2">
+                    <span className="text-xs text-slate-500">Đã chọn {selectedGroups.length} nhóm</span>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => {
+                      const picker = groupPickerRef.current;
+                      picker.open = false;
+                      picker.querySelector('summary')?.focus();
+                    }}>
+                      Xong
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </details>
+              </details>
+              {selectedGroups.length > 0 && (
+                <div aria-label="Các nhóm đã chọn" className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {selectedGroups.map(name => (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-label={`Bỏ chọn ${name || 'Chưa có nhóm'}`}
+                      title={name || 'Chưa có nhóm'}
+                      onClick={() => setSelectedGroups(current => current.filter(group => group !== name))}
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-800 hover:bg-blue-100"
+                    >
+                      <span className="max-w-40 truncate">{name || 'Chưa có nhóm'}</span>
+                      <X size={12} aria-hidden="true" className="shrink-0" />
+                    </button>
+                  ))}
+                  {selectedGroups.length > 1 && (
+                    <button type="button" className="px-2 py-1 text-xs text-slate-600 hover:text-slate-900 hover:underline" onClick={() => setSelectedGroups([])}>
+                      Bỏ chọn tất cả
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
