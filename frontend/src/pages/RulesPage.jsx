@@ -165,7 +165,7 @@ export default function RulesPage() {
   const [accounts, setAccounts] = useState([]);
   const [rules, setRules] = useState([]);
   const [filterByGroup, setFilterByGroup] = useState(false);
-  const [selectedGroup, setSelectedGroup] = useState(null);
+  const [selectedGroups, setSelectedGroups] = useState([]);
   const [groupSearch, setGroupSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -179,10 +179,9 @@ export default function RulesPage() {
 
   const groups = useMemo(() => groupRulesByName(rules), [rules]);
   const googleGroupFilter = platform === 'google' && filterByGroup;
-  const activeGroup = googleGroupFilter ? selectedGroup : null;
   const normalizedGroupSearch = normalizeGroupSearch(groupSearch.trim());
   const matchingGroups = groups.filter(([name]) =>
-    name === selectedGroup || normalizeGroupSearch(name || 'Chưa có nhóm').includes(normalizedGroupSearch)
+    normalizeGroupSearch(name || 'Chưa có nhóm').includes(normalizedGroupSearch)
   );
 
   useEffect(() => {
@@ -324,45 +323,57 @@ export default function RulesPage() {
             Lọc theo nhóm
           </button>
           {filterByGroup && (
-            <>
-              <input
-                type="search"
-                aria-label="Tìm tên nhóm"
-                placeholder="Tìm tên nhóm"
-                value={groupSearch}
-                onChange={(e) => setGroupSearch(e.target.value)}
-                className="input py-2 w-full sm:w-52"
-              />
-              <select
-                aria-label="Chọn nhóm rule"
-                value={selectedGroup === null ? '' : `group:${selectedGroup}`}
-                onChange={(e) => {
-                  setSelectedGroup(e.target.value ? e.target.value.slice('group:'.length) : null);
-                  setGroupSearch('');
-                }}
-                className="input py-2 w-full sm:w-64"
-              >
-                <option value="">{matchingGroups.length ? 'Chọn nhóm' : 'Không tìm thấy nhóm'}</option>
-                {selectedGroup !== null && !groups.some(([name]) => name === selectedGroup) && (
-                  <option value={`group:${selectedGroup}`}>{selectedGroup || 'Chưa có nhóm'} (0)</option>
+            <details className="w-full sm:w-auto">
+              <summary className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                Chọn nhóm ({selectedGroups.length} đã chọn)
+              </summary>
+              <div className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-white p-3 sm:w-72">
+                <input
+                  type="search"
+                  aria-label="Tìm tên nhóm"
+                  placeholder="Tìm tên nhóm"
+                  value={groupSearch}
+                  onChange={(e) => setGroupSearch(e.target.value)}
+                  className="input py-2"
+                />
+                {selectedGroups.length > 0 && (
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => setSelectedGroups([])}>
+                    Bỏ chọn tất cả
+                  </button>
                 )}
-                {matchingGroups.map(([name, groupRules]) => (
-                  <option key={name} value={`group:${name}`}>
-                    {name || 'Chưa có nhóm'} ({groupRules.length})
-                  </option>
-                ))}
-              </select>
-            </>
+                <div className="max-h-56 space-y-1 overflow-y-auto">
+                  {matchingGroups.length === 0 && (
+                    <p className="text-sm text-slate-500">Không tìm thấy nhóm</p>
+                  )}
+                  {matchingGroups.map(([name, groupRules]) => (
+                    <label key={name} className="flex cursor-pointer items-start gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={selectedGroups.includes(name)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSelectedGroups(current => checked
+                            ? [...current, name]
+                            : current.filter(group => group !== name));
+                        }}
+                      />
+                      <span>{name || 'Chưa có nhóm'} ({groupRules.length})</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </details>
           )}
         </div>
       )}
 
       {loading ? (
         <div className="text-center py-12 text-slate-400">Đang tải...</div>
-      ) : googleGroupFilter && selectedGroup === null ? (
-        <div className="card p-6 text-center text-sm text-slate-500">Chọn nhóm để xem rule.</div>
-      ) : activeGroup !== null && !groups.some(([name]) => name === activeGroup) ? (
-        <div className="card p-6 text-center text-sm text-slate-500">Nhóm này chưa có rule trong tài khoản đang xem.</div>
+      ) : googleGroupFilter && selectedGroups.length === 0 ? (
+        <div className="card p-6 text-center text-sm text-slate-500">Chọn một hoặc nhiều nhóm để xem rule.</div>
+      ) : googleGroupFilter && !groups.some(([name]) => selectedGroups.includes(name)) ? (
+        <div className="card p-6 text-center text-sm text-slate-500">Các nhóm đã chọn chưa có rule trong tài khoản đang xem.</div>
       ) : rules.length === 0 ? (
         <div className="card p-12 text-center">
           <AlertCircle size={32} className="text-slate-300 mx-auto mb-3" />
@@ -378,7 +389,7 @@ export default function RulesPage() {
             let colorIdx = -1;
             return groups.map(([groupName, groupRules]) => {
               const color = groupName ? GROUP_COLORS[(colorIdx += 1) % GROUP_COLORS.length] : null;
-              if (activeGroup !== null && groupName !== activeGroup) return null;
+              if (googleGroupFilter && !selectedGroups.includes(groupName)) return null;
               return (
                 <div
                   key={groupName}
@@ -406,7 +417,6 @@ export default function RulesPage() {
         <RuleFormModal
           rule={editingRule}
           initialData={duplicateFrom}
-          defaultGroupName={activeGroup ?? ''}
           platform={platform}
           accounts={accounts}
           existingGroups={[...new Set(rules.map(r => r.group_name).filter(Boolean))]}
@@ -760,12 +770,12 @@ function ConditionRowInputs({ c, metrics, platform, onChange, onMetricChange, on
 }
 
 // ============== Rule Form Modal ==============
-function RuleFormModal({ rule, initialData, defaultGroupName, platform, accounts, existingGroups = [], onClose, onSaved }) {
+function RuleFormModal({ rule, initialData, platform, accounts, existingGroups = [], onClose, onSaved }) {
   // Khi sao chép rule: prefill từ initialData nhưng vẫn tạo mới (rule = null)
   const source = rule || initialData;
   const [name, setName] = useState(source?.name || '');
   const [description, setDescription] = useState(source?.description || '');
-  const [groupName, setGroupName] = useState(source ? (source.group_name || '') : defaultGroupName);
+  const [groupName, setGroupName] = useState(source?.group_name || '');
   const [scope, setScope] = useState(source?.scope || 'campaign');
   const [accountId, setAccountId] = useState(source?.account_id || '');
   const [cooldown, setCooldown] = useState(source?.cooldown_minutes || 60);
