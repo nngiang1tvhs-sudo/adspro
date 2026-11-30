@@ -156,11 +156,17 @@ const groupRulesByName = (rules) => {
   return keys.map(k => [k, groups.get(k)]);
 };
 
+const normalizeGroupSearch = (name) =>
+  name.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+
 export default function RulesPage() {
   const [platform, setPlatform] = useState('google');
   const [accountId, setAccountId] = useState('');
   const [accounts, setAccounts] = useState([]);
   const [rules, setRules] = useState([]);
+  const [filterByGroup, setFilterByGroup] = useState(false);
+  const [selectedGroup, setSelectedGroup] = useState(null);
+  const [groupSearch, setGroupSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingRule, setEditingRule] = useState(null);
@@ -170,6 +176,14 @@ export default function RulesPage() {
   const [skippedPage, setSkippedPage] = useState(0);
   const [showSkipped, setShowSkipped] = useState(false);
   const detailGroups = useMemo(() => groupRuleRunDetails(debugResult?.debug || []), [debugResult]);
+
+  const groups = useMemo(() => groupRulesByName(rules), [rules]);
+  const googleGroupFilter = platform === 'google' && filterByGroup;
+  const activeGroup = googleGroupFilter ? selectedGroup : null;
+  const normalizedGroupSearch = normalizeGroupSearch(groupSearch.trim());
+  const matchingGroups = groups.filter(([name]) =>
+    name === selectedGroup || normalizeGroupSearch(name || 'Chưa có nhóm').includes(normalizedGroupSearch)
+  );
 
   useEffect(() => {
     loadAccounts();
@@ -188,7 +202,7 @@ export default function RulesPage() {
     }
   };
 
-  const loadRules = async (silent = false) => {
+  const loadRules = async (silent = false, reportError = !silent) => {
     if (!silent) setLoading(true);
     try {
       const res = await rulesApi.list({
@@ -197,7 +211,7 @@ export default function RulesPage() {
       });
       setRules(res.data.rules);
     } catch (err) {
-      if (!silent) toast.error(err.message);
+      if (reportError) toast.error(err.message);
     } finally {
       if (!silent) setLoading(false);
     }
@@ -299,8 +313,56 @@ export default function RulesPage() {
         </select>
       </div>
 
+      {platform === 'google' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" aria-pressed={!filterByGroup} onClick={() => setFilterByGroup(false)}
+            className={`btn btn-sm ${filterByGroup ? 'btn-outline' : 'btn-primary'}`}>
+            Tất cả nhóm
+          </button>
+          <button type="button" aria-pressed={filterByGroup} onClick={() => setFilterByGroup(true)}
+            className={`btn btn-sm ${filterByGroup ? 'btn-primary' : 'btn-outline'}`}>
+            Lọc theo nhóm
+          </button>
+          {filterByGroup && (
+            <>
+              <input
+                type="search"
+                aria-label="Tìm tên nhóm"
+                placeholder="Tìm tên nhóm"
+                value={groupSearch}
+                onChange={(e) => setGroupSearch(e.target.value)}
+                className="input py-2 w-full sm:w-52"
+              />
+              <select
+                aria-label="Chọn nhóm rule"
+                value={selectedGroup === null ? '' : `group:${selectedGroup}`}
+                onChange={(e) => {
+                  setSelectedGroup(e.target.value ? e.target.value.slice('group:'.length) : null);
+                  setGroupSearch('');
+                }}
+                className="input py-2 w-full sm:w-64"
+              >
+                <option value="">{matchingGroups.length ? 'Chọn nhóm' : 'Không tìm thấy nhóm'}</option>
+                {selectedGroup !== null && !groups.some(([name]) => name === selectedGroup) && (
+                  <option value={`group:${selectedGroup}`}>{selectedGroup || 'Chưa có nhóm'} (0)</option>
+                )}
+                {matchingGroups.map(([name, groupRules]) => (
+                  <option key={name} value={`group:${name}`}>
+                    {name || 'Chưa có nhóm'} ({groupRules.length})
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+        </div>
+      )}
+
       {loading ? (
         <div className="text-center py-12 text-slate-400">Đang tải...</div>
+      ) : googleGroupFilter && selectedGroup === null ? (
+        <div className="card p-6 text-center text-sm text-slate-500">Chọn nhóm để xem rule.</div>
+      ) : activeGroup !== null && !groups.some(([name]) => name === activeGroup) ? (
+        <div className="card p-6 text-center text-sm text-slate-500">Nhóm này chưa có rule trong tài khoản đang xem.</div>
       ) : rules.length === 0 ? (
         <div className="card p-12 text-center">
           <AlertCircle size={32} className="text-slate-300 mx-auto mb-3" />
@@ -314,11 +376,12 @@ export default function RulesPage() {
         <div className="space-y-5">
           {(() => {
             let colorIdx = -1;
-            return groupRulesByName(rules).map(([groupName, groupRules]) => {
+            return groups.map(([groupName, groupRules]) => {
               const color = groupName ? GROUP_COLORS[(colorIdx += 1) % GROUP_COLORS.length] : null;
+              if (activeGroup !== null && groupName !== activeGroup) return null;
               return (
                 <div
-                  key={groupName || '__none__'}
+                  key={groupName}
                   className={color ? `rounded-xl border ${color.bg} ${color.border} p-3` : ''}
                 >
                   {groupName && (
@@ -343,11 +406,12 @@ export default function RulesPage() {
         <RuleFormModal
           rule={editingRule}
           initialData={duplicateFrom}
+          defaultGroupName={activeGroup ?? ''}
           platform={platform}
           accounts={accounts}
           existingGroups={[...new Set(rules.map(r => r.group_name).filter(Boolean))]}
           onClose={() => { setShowForm(false); setEditingRule(null); setDuplicateFrom(null); }}
-          onSaved={() => { setShowForm(false); setEditingRule(null); setDuplicateFrom(null); loadRules(); }}
+          onSaved={() => { setShowForm(false); setEditingRule(null); setDuplicateFrom(null); loadRules(true, true); }}
         />
       )}
 
@@ -407,9 +471,9 @@ function RuleDebugList({ items, page, onPageChange }) {
     <>
       {items.length > pageSize && (
         <div className="flex items-center justify-between gap-3 text-sm">
-          <button type="button" className="btn-secondary" disabled={page === 0} onClick={() => onPageChange(page - 1)}>Trang trước</button>
+          <button type="button" className="btn-outline" disabled={page === 0} onClick={() => onPageChange(page - 1)}>Trang trước</button>
           <span>Trang {page + 1}/{Math.ceil(items.length / pageSize)} · {items.length} kết quả</span>
-          <button type="button" className="btn-secondary" disabled={(page + 1) * pageSize >= items.length} onClick={() => onPageChange(page + 1)}>Trang sau</button>
+          <button type="button" className="btn-outline" disabled={(page + 1) * pageSize >= items.length} onClick={() => onPageChange(page + 1)}>Trang sau</button>
         </div>
       )}
       {items.slice(page * pageSize, (page + 1) * pageSize).map((detail, index) => (
@@ -696,12 +760,12 @@ function ConditionRowInputs({ c, metrics, platform, onChange, onMetricChange, on
 }
 
 // ============== Rule Form Modal ==============
-function RuleFormModal({ rule, initialData, platform, accounts, existingGroups = [], onClose, onSaved }) {
+function RuleFormModal({ rule, initialData, defaultGroupName, platform, accounts, existingGroups = [], onClose, onSaved }) {
   // Khi sao chép rule: prefill từ initialData nhưng vẫn tạo mới (rule = null)
   const source = rule || initialData;
   const [name, setName] = useState(source?.name || '');
   const [description, setDescription] = useState(source?.description || '');
-  const [groupName, setGroupName] = useState(source?.group_name || '');
+  const [groupName, setGroupName] = useState(source ? (source.group_name || '') : defaultGroupName);
   const [scope, setScope] = useState(source?.scope || 'campaign');
   const [accountId, setAccountId] = useState(source?.account_id || '');
   const [cooldown, setCooldown] = useState(source?.cooldown_minutes || 60);
