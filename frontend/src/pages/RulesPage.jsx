@@ -167,6 +167,7 @@ export default function RulesPage() {
   const [filterByGroup, setFilterByGroup] = useState(false);
   const [selectedGroups, setSelectedGroups] = useState([]);
   const [groupSearch, setGroupSearch] = useState('');
+  const [savingGroup, setSavingGroup] = useState(false);
   const groupPickerRef = useRef(null);
 
   useEffect(() => {
@@ -227,6 +228,28 @@ export default function RulesPage() {
       if (reportError) toast.error(err.message);
     } finally {
       if (!silent) setLoading(false);
+    }
+  };
+
+  const handleUpdateGroup = async (groupName, changes) => {
+    setSavingGroup(true);
+    try {
+      const res = await rulesApi.updateGroup({ platform, group_name: groupName, ...changes });
+      const { rule_ids, group_name, is_active } = res.data;
+      const updatedIds = new Set(rule_ids);
+      setRules(current => current.map(rule => updatedIds.has(rule.id)
+        ? { ...rule, group_name, is_active: is_active ?? rule.is_active }
+        : rule));
+      if (platform === 'google' && groupName !== group_name) {
+        setSelectedGroups(current => [...new Set(current.map(name => name === groupName ? group_name : name))]);
+      }
+      toast.success(res.message);
+      return true;
+    } catch (err) {
+      toast.error(err.message);
+      return false;
+    } finally {
+      setSavingGroup(false);
     }
   };
 
@@ -457,14 +480,18 @@ export default function RulesPage() {
               if (googleGroupFilter && !selectedGroups.includes(groupName)) return null;
               return (
                 <div
-                  key={groupName}
+                  key={JSON.stringify([platform, groupName])}
                   className={color ? `rounded-xl border ${color.bg} ${color.border} p-3` : ''}
                 >
                   {groupName && (
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className={`text-xs font-semibold uppercase tracking-wide ${color.text}`}>{groupName}</span>
-                      <span className="text-xs text-slate-400">({groupRules.length})</span>
-                    </div>
+                    <RuleGroupHeader
+                      name={groupName}
+                      count={groupRules.length}
+                      textColor={color.text}
+                      accountFiltered={Boolean(accountId)}
+                      busy={savingGroup}
+                      onUpdate={changes => handleUpdateGroup(groupName, changes)}
+                    />
                   )}
                   <div className="grid gap-3">
                     {groupRules.map(rule => (
@@ -650,6 +677,45 @@ function ConditionChips({ c, getMetricLabel }) {
 }
 
 // ============== Rule Card ==============
+function RuleGroupHeader({ name, count, textColor, accountFiltered, busy, onUpdate }) {
+  const [draft, setDraft] = useState(null);
+
+  const saveName = async (event) => {
+    event.preventDefault();
+    const newName = draft.trim();
+    if (busy || !newName || newName === name) return;
+    if (await onUpdate({ name: newName })) setDraft(null);
+  };
+
+  return (
+    <div className="mb-2 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`break-all text-xs font-semibold uppercase tracking-wide ${textColor}`}>{name}</span>
+        <span className="text-xs text-slate-500">({count})</span>
+        <div role="group" aria-label={`Thao tác nhóm ${name}`} className="flex flex-wrap gap-2 sm:ml-auto">
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy}
+            onClick={() => setDraft(name)}>Đổi tên</button>
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy}
+            onClick={() => onUpdate({ is_active: true })}>Bật tất cả</button>
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy}
+            onClick={() => onUpdate({ is_active: false })}>Tắt tất cả</button>
+        </div>
+      </div>
+      {accountFiltered && <p className="text-xs text-slate-500">Thao tác nhóm áp dụng cho mọi tài khoản trên nền tảng này.</p>}
+      {draft !== null && (
+        <form onSubmit={saveName} className="flex flex-wrap items-center gap-2">
+          <input autoFocus aria-label="Tên nhóm mới" className="input w-full sm:w-64" value={draft}
+            onChange={event => setDraft(event.target.value)} maxLength={100} required disabled={busy} />
+          <button type="submit" className="btn btn-primary btn-sm"
+            disabled={busy || !draft.trim() || draft.trim() === name}>Lưu tên</button>
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy}
+            onClick={() => setDraft(null)}>Hủy</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function RuleCard({ rule, onToggle, onRun, onEdit, onDelete, onDuplicate }) {
   const conditions = rule.conditions || [];
   const actions = rule.actions || [];

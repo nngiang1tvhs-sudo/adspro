@@ -262,6 +262,64 @@ const toggleRule = asyncHandler(async (req, res) => {
   return success(res, { rule: result.rows[0] }, `Rule đã ${is_active ? 'bật' : 'tắt'}`);
 });
 
+const updateRuleGroup = asyncHandler(async (req, res) => {
+  const { platform, group_name, name, is_active } = req.body;
+  const userId = req.user.id;
+  const renaming = name !== undefined;
+
+  if (!PLATFORMS.includes(platform) || typeof group_name !== 'string' || !group_name) {
+    return error(res, 'Nhóm rule hoặc nền tảng không hợp lệ', 400);
+  }
+  if (renaming ? is_active !== undefined : typeof is_active !== 'boolean') {
+    return error(res, 'Chọn một thao tác cập nhật nhóm rule', 400);
+  }
+  const newName = typeof name === 'string' ? name.trim() : '';
+  if (renaming && (!newName || Array.from(newName).length > 100)) {
+    return error(res, 'Tên nhóm phải có từ 1 đến 100 ký tự', 400);
+  }
+
+  const scope = [userId, platform, group_name];
+  let ruleIds;
+  if (renaming) {
+    const { rows: [result] } = await query(
+      `WITH destination AS (
+         SELECT 1 FROM rules WHERE user_id = $1 AND platform = $2 AND group_name = $4 AND $3 <> $4
+       ), updated AS (
+         UPDATE rules SET group_name = $4
+         WHERE user_id = $1 AND platform = $2 AND group_name = $3
+           AND NOT EXISTS (SELECT 1 FROM destination)
+         RETURNING id
+       )
+       SELECT EXISTS (SELECT 1 FROM destination) AS name_taken,
+              ARRAY(SELECT id FROM updated) AS rule_ids`,
+      [...scope, newName]
+    );
+    if (result.name_taken) return error(res, 'Tên nhóm này đã tồn tại trên nền tảng', 409);
+    ruleIds = result.rule_ids;
+  } else {
+    const { rows } = await query(
+      `UPDATE rules SET is_active = $4
+       WHERE user_id = $1 AND platform = $2 AND group_name = $3
+       RETURNING id`,
+      [...scope, is_active]
+    );
+    ruleIds = rows.map(rule => rule.id);
+  }
+
+  if (!ruleIds.length) return error(res, 'Không tìm thấy nhóm rule', 404);
+
+  const message = renaming ? `Đã đổi tên nhóm thành “${newName}”` :
+    `Đã ${is_active ? 'bật' : 'tắt'} ${ruleIds.length} rule trong nhóm`;
+  await logEvent({
+    userId,
+    eventType: EVENT_TYPES.RULE_UPDATED,
+    message,
+    details: { platform, group_name, name: renaming ? newName : undefined, is_active, count: ruleIds.length },
+    ipAddress: req.ip,
+  });
+  return success(res, { rule_ids: ruleIds, group_name: renaming ? newName : group_name, is_active }, message);
+});
+
 module.exports = {
   listRules,
   getRule,
@@ -270,4 +328,5 @@ module.exports = {
   deleteRule,
   runRule,
   toggleRule,
+  updateRuleGroup,
 };

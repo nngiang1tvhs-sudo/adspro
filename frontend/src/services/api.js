@@ -78,6 +78,7 @@ export const rulesApi = {
   get: (id) => api.get(`/rules/${id}`),
   create: (data) => api.post('/rules', data),
   update: (id, data) => api.put(`/rules/${id}`, data),
+  updateGroup: (data) => api.patch('/rules/group', data),
   delete: (id) => api.delete(`/rules/${id}`),
   run: (id) => api.post(`/rules/${id}/run`),
   toggle: (id, isActive) => api.post(`/rules/${id}/toggle`, { is_active: isActive }),

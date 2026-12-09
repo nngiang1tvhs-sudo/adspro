@@ -42,6 +42,7 @@ router.post('/campaigns/sync', authenticate, campaignsController.syncCampaigns);
 router.get('/rules', authenticate, rulesController.listRules);
 router.get('/rules/:id', authenticate, rulesController.getRule);
 router.post('/rules', authenticate, rulesController.createRule);
+router.patch('/rules/group', authenticate, rulesController.updateRuleGroup);
 router.put('/rules/:id', authenticate, rulesController.updateRule);
 router.delete('/rules/:id', authenticate, rulesController.deleteRule);
 router.post('/rules/:id/run', authenticate, rulesController.runRule);
