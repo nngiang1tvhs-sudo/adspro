@@ -1,7 +1,8 @@
 const cron = require('node-cron');
 const logger = require('../utils/logger');
 const { syncAllAccounts } = require('../services/syncService');
-const { syncDueDatasets } = require('../services/googleDatasets');
+const googleDatasets = require('../services/googleDatasets');
+const { syncDueDatasets } = googleDatasets;
 const { runAllActiveRules } = require('../services/rulesEngine');
 const { sendDailyReport } = require('../services/emailService');
 const { query } = require('../config/database');
@@ -35,7 +36,14 @@ const startRulesCron = () => {
   cron.schedule(schedule, async () => {
     logger.info('⚡ Cron: Chạy rules tự động');
     try {
-      const results = await runAllActiveRules();
+      let sync;
+      const results = await runAllActiveRules({
+        googleDatasets,
+        waitForGoogleDatasets: () => {
+          sync ??= syncDueDatasets();
+          return sync;
+        },
+      });
       const triggered = results.filter(r => r.triggered > 0);
       if (triggered.length > 0) {
         logger.info(`⚡ ${triggered.length} rules đã trigger`);

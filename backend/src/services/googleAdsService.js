@@ -395,12 +395,11 @@ const toggleObjectStatus = async (credentials, externalId, scope, enable) => {
       const res = await customer.query(
         `SELECT ad_group_ad.resource_name FROM ad_group_ad WHERE ad_group_ad.ad.id = ${externalId} LIMIT 1`
       );
-      if (res.length > 0) {
-        await customer.adGroupAds.update([{
-          resource_name: res[0].ad_group_ad.resource_name,
-          status: newStatus,
-        }]);
-      }
+      if (!res.length) throw new Error('Không tìm thấy quảng cáo để cập nhật trạng thái');
+      await customer.adGroupAds.update([{
+        resource_name: res[0].ad_group_ad.resource_name,
+        status: newStatus,
+      }]);
     } else {
       await toggleCampaignStatus(credentials, externalId, enable);
     }

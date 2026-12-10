@@ -538,11 +538,14 @@ export default function RulesPage() {
                   {debugResult.message}
                 </div>
               )}
+              {debugResult.dataSource === 'google_dataset' && (
+                <p className="text-sm text-indigo-800">Nguồn số liệu: Bộ dữ liệu Google Ads</p>
+              )}
               {debugResult.debug.length === 0 && (
                 <p className="text-sm text-slate-500">Không có chi tiết đánh giá đối tượng được trả về.</p>
               )}
               {detailGroups.evaluated.length > 0 && (
-                <RuleDebugList items={detailGroups.evaluated} page={debugPage} onPageChange={setDebugPage} />
+                <RuleDebugList items={detailGroups.evaluated} dataSource={debugResult.dataSource} page={debugPage} onPageChange={setDebugPage} />
               )}
               {detailGroups.skipped.length > 0 && (
                 <div className="border-t border-slate-200 pt-3 space-y-3">
@@ -557,7 +560,7 @@ export default function RulesPage() {
                   </button>
                   {showSkipped && (
                     <div id="skipped-rule-results" className="space-y-3">
-                      <RuleDebugList items={detailGroups.skipped} page={skippedPage} onPageChange={setSkippedPage} />
+                      <RuleDebugList items={detailGroups.skipped} dataSource={debugResult.dataSource} page={skippedPage} onPageChange={setSkippedPage} />
                     </div>
                   )}
                 </div>
@@ -571,7 +574,7 @@ export default function RulesPage() {
 }
 
 // Each section has its own page so skipped rows never crowd out active evaluations.
-function RuleDebugList({ items, page, onPageChange }) {
+function RuleDebugList({ items, page, onPageChange, dataSource }) {
   const pageSize = 50;
   return (
     <>
@@ -606,7 +609,7 @@ function RuleDebugRow({ d }) {
                     {!d.noTargets && !d.passed && !d.skipped && <span className="text-xs bg-slate-400 text-white px-2 py-0.5 rounded">✗ Không thỏa</span>}
                     {!d.noTargets && (
                       <span className={`text-xs ml-auto ${d.liveMetricsAvailable ? 'text-emerald-600' : 'text-red-500'}`}>
-                        API data: {d.liveMetricsAvailable ? '✓ Có dữ liệu' : '✗ Không có dữ liệu trong khoảng đã chọn'}
+                        {dataSource === 'google_dataset' ? 'Bộ dữ liệu' : 'API'}: {d.liveMetricsAvailable ? '✓ Có dữ liệu' : '✗ Không có dữ liệu trong khoảng đã chọn'}
                       </span>
                     )}
                   </div>
@@ -616,7 +619,7 @@ function RuleDebugRow({ d }) {
                   {d.diagnostics && (
                     <div className="text-xs text-slate-600 rounded bg-slate-50 p-2 space-y-1">
                       <p>Quảng cáo có dữ liệu chi phí: {Object.entries(d.diagnostics.api_metric_items || {}).map(([range, count]) => `${range}: ${count}`).join(', ')}</p>
-                      <p>Thông tin quảng cáo từ API: {d.diagnostics.api_metadata_items}</p>
+                      <p>Thông tin quảng cáo từ {dataSource === 'google_dataset' ? 'bộ dữ liệu' : 'API'}: {d.diagnostics.api_metadata_items}</p>
                       {d.diagnostics.matched_selected_campaigns !== null && <p>Chiến dịch đã chọn tìm thấy: {d.diagnostics.matched_selected_campaigns}</p>}
                       <p>Đối tượng sau lọc chiến dịch: {d.diagnostics.targets_before_status_filter} · Sau lọc trạng thái: {d.diagnostics.targets_after_status_filter} · Thiếu trạng thái: {d.diagnostics.unknown_status_targets}</p>
                     </div>

@@ -331,7 +331,7 @@ CREATE TABLE IF NOT EXISTS google_datasets (
   scope VARCHAR(20) NOT NULL CHECK (scope IN ('campaign', 'ad_group', 'ad')),
   time_range VARCHAR(20) NOT NULL,
   interval_minutes INTEGER NOT NULL CHECK (interval_minutes IN (5, 10, 15, 30, 60, 120, 360, 720, 1440)),
-  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   last_slot BIGINT,
   last_attempt_at TIMESTAMPTZ,
   running_since TIMESTAMPTZ,
@@ -347,6 +347,17 @@ CREATE TABLE IF NOT EXISTS google_datasets (
 CREATE TABLE IF NOT EXISTS google_dataset_backoff (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   retry_at TIMESTAMPTZ NOT NULL
+);
+
+
+ALTER TABLE google_datasets ALTER COLUMN enabled SET DEFAULT TRUE;
+
+CREATE TABLE IF NOT EXISTS google_rule_ad_status (
+  account_id INTEGER NOT NULL REFERENCES ad_accounts(id) ON DELETE CASCADE,
+  external_id TEXT NOT NULL,
+  status VARCHAR(10) NOT NULL,
+  changed_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (account_id, external_id)
 );
 
 -- Triggers

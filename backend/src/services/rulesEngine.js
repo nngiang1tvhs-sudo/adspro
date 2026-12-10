@@ -119,6 +119,10 @@ const hasLiveMetrics = (evals) => {
   });
 };
 
+const hasCompleteSnapshotValues = (evaluations) => evaluations.every(ev =>
+  ev.type === 'group' ? hasCompleteSnapshotValues(ev.evaluations) : !ev.source?.endsWith('_not_found')
+);
+
 /**
  * Lấy giá trị metric từ apiMetricsByRange.
  * apiMetricsByRange[timeRange][external_id] = metrics object từ getCampaigns/getAdGroups
@@ -195,7 +199,7 @@ const evaluateAllConditions = (conditions, logic, object, account, apiMetricsByR
 /**
  * Thực thi 1 action
  */
-const executeAction = async (action, object, account, rule, evaluations = []) => {
+const executeAction = async (action, object, account, rule, evaluations = [], recordAdStatus) => {
   const service = getService(account.platform);
   try {
     switch (action.type) {
@@ -234,6 +238,11 @@ const executeAction = async (action, object, account, rule, evaluations = []) =>
         // chạy trước rồi (campaign/ad_group.status của Google không phản ánh đúng thực tế nên
         // rule cứ khớp điều kiện mãi, nhưng không có gì mới để làm/báo cả).
         const cascadeNoop = cascade?.success && cascade.count === 0;
+
+        if (recordAdStatus && account.platform === 'google' && !apiErr) {
+          const changedIds = isGoogleParentScope ? cascade.adExternalIds : [object.external_id];
+          if (changedIds.length) await recordAdStatus(account.id, changedIds, 'PAUSED');
+        }
 
         if (cascaded) {
           try {
@@ -297,6 +306,11 @@ const executeAction = async (action, object, account, rule, evaluations = []) =>
 
         const cascaded = cascade?.success && cascade.count > 0;
         const cascadeNoop = cascade?.success && cascade.count === 0;
+
+        if (recordAdStatus && account.platform === 'google' && !apiErr) {
+          const changedIds = isGoogleParentScope ? cascade.adExternalIds : [object.external_id];
+          if (changedIds.length) await recordAdStatus(account.id, changedIds, 'ENABLED');
+        }
 
         if (cascaded) {
           try {
@@ -420,7 +434,7 @@ const isTargetInCooldown = async (ruleId, targetExternalId, cooldownMinutes) => 
  * Thực thi 1 rule
  */
 const executeRule = async (rule, options = {}) => {
-  const { bypassCooldown = false } = options;
+  const { bypassCooldown = false, googleDatasets } = options;
   const startTime = Date.now();
 
   // Atomic lock acquisition — prevents double execution on Railway multi-worker.
@@ -471,28 +485,30 @@ const executeRule = async (rule, options = {}) => {
     const debugEvals = [];
     let totalCooldownSkipped = 0;
 
+    const conditions = Array.isArray(rule.conditions) ? rule.conditions : JSON.parse(rule.conditions || '[]');
+    const uniqueTimeRanges = collectUniqueTimeRanges(conditions);
+    const snapshots = rule.platform === 'google' && googleDatasets
+      ? await googleDatasets.readRuleSnapshots(rule, accounts.rows, uniqueTimeRanges)
+      : null;
+
     for (const account of accounts.rows) {
       const svc = getService(account.platform);
-      const conditions = Array.isArray(rule.conditions)
-        ? rule.conditions
-        : JSON.parse(rule.conditions || '[]');
-
-      // ──────────────────────────────────────────────────────────────────
-      // Bước 1: Gọi API lấy dữ liệu cho từng timeRange trong conditions
-      //         Y hệt cách tab chiến dịch lấy số liệu — đúng khoảng thời gian
-      //         collectUniqueTimeRanges hỗ trợ cả flat và nested group conditions
-      // ──────────────────────────────────────────────────────────────────
-      const uniqueTimeRanges = collectUniqueTimeRanges(conditions);
-
+      const savedRanges = snapshots?.get(account.id);
       const apiMetricsByRange = {};
       // apiStatusMap[external_id] = status hiện tại từ API (để filter theo trạng thái)
       const apiStatusMap = {};
 
-      for (const tr of uniqueTimeRanges) {
+      // Use the newest fetched metadata when multiple date ranges contain the same ad.
+      const metricRanges = savedRanges
+        ? [...uniqueTimeRanges].sort((a, b) => savedRanges.get(b).last_attempt_at - savedRanges.get(a).last_attempt_at)
+        : uniqueTimeRanges;
+      for (const tr of metricRanges) {
         const dateRange = getDateRange(tr);
         try {
-          if (svc.getAllScopeMetrics) {
-            const metricsMap = await svc.getAllScopeMetrics(account.credentials, dateRange, rule.scope);
+          if (savedRanges || svc.getAllScopeMetrics) {
+            const metricsMap = savedRanges
+              ? { ...savedRanges.get(tr).snapshot }
+              : await svc.getAllScopeMetrics(account.credentials, dateRange, rule.scope);
             apiMetricsByRange[tr] = metricsMap;
             // Cập nhật status map từ __items__ (tránh gọi API thêm lần nữa)
             if (metricsMap['__items__']) {
@@ -521,7 +537,7 @@ const executeRule = async (rule, options = {}) => {
       // dùng để build targets cho ad_group/ad scope mà không cần query DB
       const apiItemsMap = {}; // external_id → {external_id, name, status, campaign_external_id}
       if (rule.scope !== 'campaign') {
-        for (const tr of uniqueTimeRanges) {
+        for (const tr of metricRanges) {
           const items = apiMetricsByRange[tr]?.['__items__'];
           if (items) {
             for (const item of items) {
@@ -530,7 +546,7 @@ const executeRule = async (rule, options = {}) => {
           }
         }
         // Xoá __items__ khỏi metrics map để không ảnh hưởng đến lookup metrics
-        for (const tr of uniqueTimeRanges) {
+        for (const tr of metricRanges) {
           if (apiMetricsByRange[tr]) delete apiMetricsByRange[tr]['__items__'];
         }
       }
@@ -555,12 +571,13 @@ const executeRule = async (rule, options = {}) => {
           'SELECT id, external_id, name, status FROM campaigns WHERE account_id = $1',
           [account.id]
         );
-        targets = r.rows.map(c => ({
+        targets = r.rows.filter(c => !savedRanges || metricRanges.some(tr =>
+          Object.hasOwn(apiMetricsByRange[tr], String(c.external_id)))).map(c => ({
           ...c,
           status: apiStatusMap[String(c.external_id)] || c.status,
           type: 'campaign',
         }));
-      } else if (Object.keys(apiItemsMap).length > 0) {
+      } else if (savedRanges || Object.keys(apiItemsMap).length > 0) {
         // Dùng API items cho ad_group/ad — không cần DB
         const type = rule.scope;
 
@@ -582,7 +599,7 @@ const executeRule = async (rule, options = {}) => {
           external_id: item.external_id,
           name: item.name,
           status: item.status || dbStatusMap[String(item.external_id)] || null,
-          status_source: item.status ? 'api' : dbStatusMap[String(item.external_id)] ? 'db_fallback' : 'unknown',
+          status_source: item.status ? (savedRanges ? 'google_dataset' : 'api') : dbStatusMap[String(item.external_id)] ? 'db_fallback' : 'unknown',
           type,
         }));
 
@@ -726,6 +743,13 @@ const executeRule = async (rule, options = {}) => {
         }
 
         const evalResult = evaluateConditionTree(conditions, rule.conditions_logic || 'AND', target, account, apiMetricsByRange);
+        if (savedRanges && !hasCompleteSnapshotValues(evalResult.evaluations)) {
+          debugEvals.push({
+            target: target.name, status: target.status, passed: false, evaluations: evalResult.evaluations,
+            skipped: 'Bộ dữ liệu thiếu số liệu cho đối tượng này', dataSource: 'google_dataset',
+          });
+          continue;
+        }
 
         // Lưu debug info cho mọi target
         const liveMetricsAvailable = hasLiveMetrics(evalResult.evaluations);
@@ -759,7 +783,8 @@ const executeRule = async (rule, options = {}) => {
         // Thực thi actions
         const actionsResults = [];
         for (const action of rule.actions) {
-          const r = await executeAction(action, target, account, rule, evalResult.evaluations);
+          const r = await executeAction(action, target, account, rule, evalResult.evaluations,
+            savedRanges ? googleDatasets.recordAdStatus : undefined);
           actionsResults.push(r);
         }
 
@@ -812,6 +837,7 @@ const executeRule = async (rule, options = {}) => {
       cooldown_skipped: totalCooldownSkipped,
       results: allResults,
       debug: debugEvals,
+      dataSource: snapshots ? 'google_dataset' : undefined,
     };
 
   } catch (err) {
@@ -830,14 +856,15 @@ const executeRule = async (rule, options = {}) => {
 /**
  * Chạy tất cả rules đang active
  */
-const runAllActiveRules = async () => {
+const runAllActiveRules = async (options = {}) => {
   const result = await query(`SELECT * FROM rules WHERE is_active = TRUE`);
   logger.info(`Bắt đầu chạy ${result.rowCount} rules đang active`);
 
   const results = [];
   for (const rule of result.rows) {
     try {
-      const r = await executeRule(rule);
+      if (rule.platform === 'google' && options.waitForGoogleDatasets) await options.waitForGoogleDatasets();
+      const r = await executeRule(rule, options);
       results.push({ ruleId: rule.id, name: rule.name, ...r });
     } catch (err) {
       logger.error(`Rule ${rule.id} error:`, err);

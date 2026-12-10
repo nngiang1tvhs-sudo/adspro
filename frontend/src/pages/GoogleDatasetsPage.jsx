@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Plus, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Database, Plus, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { dashboardApi, googleDatasetsApi } from '../services/api';
 
@@ -82,24 +82,29 @@ export default function GoogleDatasetsPage() {
 
   return (
     <div className="space-y-4">
-      <Link to="/rules" className="inline-flex items-center gap-2 text-sm text-blue-700">
-        <ArrowLeft size={16} /> Quản lý Rule
-      </Link>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800">Bộ dữ liệu Google Ads</h1>
-          <p className="mt-1 text-sm text-slate-500">Đồng bộ độc lập để kiểm tra dữ liệu. Rule hiện vẫn đọc trực tiếp từ Google Ads.</p>
+      <header className="rounded-2xl bg-gradient-to-br from-indigo-950 via-indigo-900 to-teal-800 p-5 text-white shadow-sm sm:p-7">
+        <Link to="/rules" className="inline-flex items-center gap-2 rounded-md text-sm text-indigo-100 hover:text-white">
+          <ArrowLeft size={16} /> Quản lý Rule
+        </Link>
+        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-3">
+              <Database size={25} className="text-teal-200" aria-hidden="true" />
+              <h1 className="text-2xl font-bold sm:text-3xl">Bộ dữ liệu Google Ads</h1>
+            </div>
+            <p className="mt-2 text-sm text-indigo-100">Quản lý nguồn số liệu cho các rule Google Ads.</p>
+          </div>
+          <button className="btn bg-teal-200 text-teal-950 hover:bg-teal-100" disabled={busy || !accounts.length} onClick={() => edit({
+            name: '', account_id: accounts[0].id, scope: 'campaign', time_range: 'today', interval_minutes: 5, enabled: true,
+          })}><Plus size={16} /> Thêm bộ dữ liệu</button>
         </div>
-        <button className="btn btn-primary" disabled={busy || !accounts.length} onClick={() => edit({
-          name: '', account_id: accounts[0].id, scope: 'campaign', time_range: 'today', interval_minutes: 5, enabled: false,
-        })}><Plus size={16} /> Thêm bộ dữ liệu</button>
-      </div>
+      </header>
 
       {retryAt && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Google yêu cầu chờ đến {time(retryAt)} (giờ Việt Nam).</p>}
       {loadError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{loadError}</p>}
 
       {draft && (
-        <form onSubmit={submit} className="card p-4 space-y-3">
+        <form onSubmit={submit} className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 shadow-sm">
           <h2 className="font-semibold text-slate-800">{draft.id ? 'Sửa bộ dữ liệu' : 'Thêm bộ dữ liệu'}</h2>
           <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-sm">Tên bộ dữ liệu
@@ -131,7 +136,7 @@ export default function GoogleDatasetsPage() {
                 onChange={event => updateField('enabled', event.target.checked)} /> Bật lịch đồng bộ
             </label>
           </fieldset>
-          {draft.rules?.length > 0 && <p className="text-sm text-amber-800">Các rule đang khớp với bộ này. Hãy chỉnh rule trước khi đổi tài khoản, cấp, khoảng ngày hoặc tắt lịch.</p>}
+          {draft.rules?.length > 0 && <p className="text-sm text-amber-800">Có rule dùng bộ dữ liệu này. Hãy chỉnh rule trước khi đổi tài khoản, cấp, khoảng ngày hoặc tắt lịch.</p>}
           {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}
           <div className="flex gap-2">
             <button className="btn btn-primary" disabled={busy}>Lưu</button>
@@ -143,22 +148,22 @@ export default function GoogleDatasetsPage() {
       {datasets === null && !loadError && <p className="text-sm text-slate-500">Đang tải bộ dữ liệu…</p>}
       {datasets?.length === 0 && <p className="card p-5 text-sm text-slate-600">Chưa có bộ dữ liệu. {accounts.length ? 'Thêm bộ đầu tiên để kiểm tra dữ liệu Google Ads.' : 'Kết nối tài khoản Google Ads trước khi tạo bộ dữ liệu.'}</p>}
       {datasets?.some(dataset => dataset.enabled) && (
-        <p className="text-sm text-slate-600">
-          Theo lịch đã bật · {datasets.reduce((total, dataset) => total + (dataset.enabled ? 1440 / dataset.interval_minutes : 0), 0).toLocaleString('vi-VN')} lượt đọc dự kiến mỗi ngày, ngoài luồng rule hiện tại.
+        <p className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900">
+          Theo lịch đã bật · {datasets.reduce((total, dataset) => total + (dataset.enabled ? 1440 / dataset.interval_minutes : 0), 0).toLocaleString('vi-VN')} lượt đọc số liệu dự kiến mỗi ngày.
         </p>
       )}
       {datasets?.map(dataset => (
-        <section key={dataset.id} className="card p-4 space-y-3">
+        <section key={dataset.id} className="space-y-4 rounded-xl border border-indigo-100 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="font-semibold text-slate-800">{dataset.name}</h2>
+              <h2 className="font-semibold text-indigo-950">{dataset.name}</h2>
               <p className="text-sm text-slate-500">{dataset.account_name} · {scopes[dataset.scope]} · {ranges[dataset.time_range]}</p>
             </div>
-            <span className={dataset.enabled ? 'text-sm text-green-700' : 'text-sm text-slate-500'}>
+            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${dataset.enabled ? 'bg-teal-100 text-teal-900' : 'bg-slate-100 text-slate-600'}`}>
               {dataset.enabled ? `Mỗi ${intervalLabel(dataset.interval_minutes)}` : 'Đã tắt lịch'}
             </span>
           </div>
-          <dl className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-3 rounded-lg bg-indigo-50/70 p-3 text-sm text-indigo-950 lg:grid-cols-4">
             <div><dt className="text-slate-500">Lần đọc gần nhất</dt><dd>{time(dataset.last_attempt_at)}</dd></div>
             <div><dt className="text-slate-500">Lần lưu thành công</dt><dd>{time(dataset.last_success_at)}</dd></div>
             <div><dt className="text-slate-500">Lượt đọc đã thử</dt><dd>{dataset.read_attempts}</dd></div>
@@ -169,7 +174,7 @@ export default function GoogleDatasetsPage() {
           {dataset.last_error && <p className="break-words text-sm text-red-700">{dataset.last_error}</p>}
           {dataset.rules.length > 0 && (
             <details className="text-sm">
-              <summary className="cursor-pointer text-slate-700">{dataset.rules.length} rule khớp bộ dữ liệu · Khóa tắt và xóa</summary>
+              <summary className="cursor-pointer text-slate-700">{dataset.rules.length} rule dùng bộ dữ liệu · Khóa tắt và xóa</summary>
               <ul className="mt-2 list-disc pl-5 text-slate-600">
                 {dataset.rules.map(rule => <li key={rule.id}>{rule.name} ({rule.is_active ? 'Đang bật' : 'Đang tắt'})</li>)}
               </ul>
@@ -177,7 +182,7 @@ export default function GoogleDatasetsPage() {
           )}
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => edit(dataset)}>Chỉnh sửa</button>
-            <button className="btn btn-outline btn-sm" disabled={busy || Boolean(retryAt)}
+            <button className="btn btn-sm bg-indigo-700 text-white hover:bg-indigo-800" disabled={busy || Boolean(retryAt)}
               onClick={() => perform(async () => toast.success((await googleDatasetsApi.sync(dataset.id)).message))}>
               <RefreshCw size={14} /> Đồng bộ ngay
             </button>
@@ -186,7 +191,7 @@ export default function GoogleDatasetsPage() {
                 const { data } = await googleDatasetsApi.preview(dataset.id);
                 setPreview({ id: dataset.id, ...data });
               })}>Xem dữ liệu</button>
-            <button className="btn btn-outline btn-sm" disabled={busy || dataset.rules.length > 0}
+            <button className="btn btn-outline btn-sm text-red-700" disabled={busy || dataset.rules.length > 0}
               onClick={() => {
                 if (window.confirm(`Xóa bộ dữ liệu “${dataset.name}” và bản đã lưu?`)) {
                   perform(async () => {
@@ -216,7 +221,7 @@ function DatasetPreview({ preview, onClose }) {
       </div>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead><tr>{['Tên', 'ID', 'Trạng thái', 'Chi phí', 'Hiển thị', 'Lượt xem'].map(label =>
+          <thead className="bg-indigo-50 text-indigo-950"><tr>{['Tên', 'ID', 'Trạng thái', 'Chi phí', 'Hiển thị', 'Lượt xem'].map(label =>
             <th className="p-2" key={label}>{label}</th>)}</tr></thead>
           <tbody>{preview.items.map(item => (
             <tr key={item.external_id} className="border-t border-slate-100">

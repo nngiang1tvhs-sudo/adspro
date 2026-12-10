@@ -21,6 +21,62 @@ const readRules = async (db, userId) => (await db.query(
   [userId]
 )).rows;
 
+// Rule evaluation reads one committed snapshot per required account and range.
+const readRuleSnapshots = async (rule, accounts, timeRanges) => {
+  const result = await query(
+    `SELECT d.account_id, d.time_range, d.snapshot, d.snapshot_range, d.last_attempt_at,
+            d.enabled AND d.running_since IS NULL AND d.last_error IS NULL
+            AND d.last_success_at >= d.last_attempt_at
+            AND d.last_slot = FLOOR(EXTRACT(EPOCH FROM (NOW() + INTERVAL '7 hours'))
+                                    / (d.interval_minutes * 60))::bigint AS ready
+     FROM google_datasets d JOIN ad_accounts a ON a.id = d.account_id
+     WHERE d.user_id = $1 AND d.scope = $2 AND d.account_id = ANY($3)
+       AND d.time_range = ANY($4) AND a.status = 'active'`,
+    [rule.user_id, rule.scope, accounts.map(account => account.id), timeRanges.map(canonicalRange)]
+  );
+  const snapshots = new Map(result.rows.map(row => [JSON.stringify([row.account_id, row.time_range]), row]));
+  const byAccount = new Map();
+  for (const account of accounts) {
+    const byRange = new Map();
+    for (const range of timeRanges) {
+      const row = snapshots.get(JSON.stringify([account.id, canonicalRange(range)]));
+      const expected = getDateRange(range);
+      if (!row?.ready || !Array.isArray(row.snapshot?.__items__) ||
+          row.snapshot_range?.from !== expected.from || row.snapshot_range?.to !== expected.to) {
+        throw new Error(`Bộ dữ liệu Google chưa sẵn sàng: ${account.account_name} · ${rule.scope} · ${range}. Kiểm tra lịch hoặc bấm Đồng bộ ngay.`);
+      }
+      byRange.set(range, row);
+    }
+    byAccount.set(account.id, byRange);
+  }
+
+  if (rule.scope === 'ad') {
+    const changes = await query(
+      'SELECT account_id, external_id, status, changed_at FROM google_rule_ad_status WHERE account_id = ANY($1)',
+      [accounts.map(account => account.id)]
+    );
+    const statuses = new Map(changes.rows.map(row => [JSON.stringify([row.account_id, row.external_id]), row]));
+    for (const [accountId, byRange] of byAccount) {
+      for (const row of new Set(byRange.values())) {
+        for (const item of row.snapshot.__items__) {
+          const change = statuses.get(JSON.stringify([accountId, String(item.external_id)]));
+          if (change && change.changed_at >= row.last_attempt_at) item.status = change.status;
+        }
+      }
+    }
+  }
+  return byAccount;
+};
+
+const recordAdStatus = async (accountId, adIds, status) => {
+  await query(
+    `INSERT INTO google_rule_ad_status (account_id, external_id, status, changed_at)
+     SELECT $1, external_id, $3, NOW() FROM unnest($2::text[]) AS external_id
+     ON CONFLICT (account_id, external_id) DO UPDATE SET status = EXCLUDED.status, changed_at = EXCLUDED.changed_at`,
+    [accountId, [...new Set(adIds.map(String))], status]
+  );
+};
+
 const runDataset = async (userId, id, scheduled = false) => {
   const client = await getClient();
   let locked = false;
@@ -78,7 +134,7 @@ const runDataset = async (userId, id, scheduled = false) => {
   }
 };
 
-const syncDueDatasets = async () => {
+const runDueDatasets = async () => {
   const { rows } = await query(
     `SELECT d.id, d.user_id FROM google_datasets d JOIN ad_accounts a ON a.id = d.account_id
      WHERE d.enabled AND a.status = 'active' AND d.last_slot IS DISTINCT FROM
@@ -94,4 +150,13 @@ const syncDueDatasets = async () => {
   }
 };
 
-module.exports = { ranges, intervals, columns, dependentRules, readRules, runDataset, syncDueDatasets };
+let pendingSync;
+const syncDueDatasets = () => {
+  pendingSync ??= runDueDatasets().finally(() => { pendingSync = undefined; });
+  return pendingSync;
+};
+
+module.exports = {
+  ranges, intervals, columns, dependentRules, readRules, runDataset, syncDueDatasets,
+  readRuleSnapshots, recordAdStatus,
+};

@@ -1,6 +1,7 @@
 const { query } = require('../config/database');
 const { success, error, asyncHandler } = require('../utils/response');
 const { logEvent, EVENT_TYPES } = require('../utils/audit');
+const googleDatasets = require('../services/googleDatasets');
 const { executeRule } = require('../services/rulesEngine');
 const { PLATFORMS } = require('../services/platformService');
 
@@ -229,7 +230,7 @@ const runRule = asyncHandler(async (req, res) => {
   }
 
   // Chạy thủ công: bypass cooldown để luôn đánh giá điều kiện thực tế
-  const execResult = await executeRule(result.rows[0], { bypassCooldown: true });
+  const execResult = await executeRule(result.rows[0], { bypassCooldown: true, googleDatasets });
 
   await logEvent({
     userId: req.user.id,

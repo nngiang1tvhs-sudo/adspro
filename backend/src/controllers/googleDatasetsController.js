@@ -19,7 +19,7 @@ const list = asyncHandler(async (req, res) => {
 const save = asyncHandler(async (req, res) => {
   const userId = req.user.id;
   const id = req.params.id;
-  const { account_id, scope, time_range, interval_minutes, enabled } = req.body;
+  const { account_id, scope, time_range, interval_minutes, enabled = true } = req.body;
   const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
   if (!name || name.length > 100 || !Number.isInteger(account_id) || account_id <= 0 ||
       !['campaign', 'ad_group', 'ad'].includes(scope) || !datasets.ranges.includes(time_range) ||
