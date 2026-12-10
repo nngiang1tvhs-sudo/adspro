@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import PlatformTabs from '../components/PlatformTabs';
 import { rulesApi, dashboardApi, campaignsApi } from '../services/api';
@@ -95,7 +96,7 @@ const TIME_RANGES_BASE = [
 ];
 
 const TIME_RANGES_BY_PLATFORM = {
-  google:   ['today','yesterday','7d','14d','30d','this_month','last_month','all_time'],
+  google:   ['today','yesterday','3d','7d','14d','30d','this_month','last_month','all_time'],
   facebook: ['today','yesterday','3d','5d','7d','all','lifetime'],
   tiktok:   ['today','yesterday','3d','5d','7d','all','180d'],
 };
@@ -330,9 +331,12 @@ export default function RulesPage() {
           <h1 className="text-2xl font-bold text-slate-800">Quản lý Rule</h1>
           <p className="text-sm text-slate-500 mt-0.5">Tự động hóa quản lý chiến dịch theo điều kiện</p>
         </div>
-        <button onClick={handleNew} className="btn btn-primary self-start sm:self-auto">
-          <Plus size={16} /> Tạo Rule mới
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {platform === 'google' && <Link to="/rules/google-datasets" className="btn btn-outline">Bộ dữ liệu Google Ads</Link>}
+          <button onClick={handleNew} className="btn btn-primary">
+            <Plus size={16} /> Tạo Rule mới
+          </button>
+        </div>
       </div>
 
       <div className="flex items-center gap-3 flex-wrap">

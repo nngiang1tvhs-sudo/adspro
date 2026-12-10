@@ -1,6 +1,7 @@
 const cron = require('node-cron');
 const logger = require('../utils/logger');
 const { syncAllAccounts } = require('../services/syncService');
+const { syncDueDatasets } = require('../services/googleDatasets');
 const { runAllActiveRules } = require('../services/rulesEngine');
 const { sendDailyReport } = require('../services/emailService');
 const { query } = require('../config/database');
@@ -120,6 +121,9 @@ const startAllCrons = () => {
 
   startSyncCron();
   startRulesCron();
+  cron.schedule('* * * * *', () => syncDueDatasets().catch(err =>
+    logger.error('Google datasets cron:', err.message)
+  ), { timezone: TIMEZONE });
   startDailyReportCron();
   startTokenRefreshCron();
   logger.info('✅ Tất cả cron jobs đã đăng ký');

@@ -848,6 +848,8 @@ const runAllActiveRules = async () => {
 };
 
 module.exports = {
+  getDateRange,
+  collectUniqueTimeRanges,
   executeRule,
   runAllActiveRules,
   evaluateAllConditions,

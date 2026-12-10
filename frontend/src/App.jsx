@@ -3,6 +3,7 @@ import { useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import CampaignsPage from './pages/CampaignsPage';
+import GoogleDatasetsPage from './pages/GoogleDatasetsPage';
 import RulesPage from './pages/RulesPage';
 import HistoryPage from './pages/HistoryPage';
 import ConnectPage from './pages/ConnectPage';
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="dashboard" element={<Navigate to="/campaigns" replace />} />
         <Route path="campaigns" element={<CampaignsPage />} />
         <Route path="rules" element={<RulesPage />} />
+        <Route path="rules/google-datasets" element={<GoogleDatasetsPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="connect" element={<ConnectPage />} />
         <Route path="settings" element={<SettingsPage />} />

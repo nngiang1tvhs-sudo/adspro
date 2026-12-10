@@ -104,3 +104,12 @@ export const settingsApi = {
 };
 
 export default api;
+
+export const googleDatasetsApi = {
+  list: () => api.get('/google-datasets'),
+  create: (data) => api.post('/google-datasets', data),
+  update: (id, data) => api.put(`/google-datasets/${id}`, data),
+  delete: (id) => api.delete(`/google-datasets/${id}`),
+  preview: (id) => api.get(`/google-datasets/${id}/preview`),
+  sync: (id) => api.post(`/google-datasets/${id}/sync`),
+};

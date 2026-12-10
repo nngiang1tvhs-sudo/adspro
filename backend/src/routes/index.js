@@ -6,6 +6,7 @@ const authController = require('../controllers/authController');
 const accountsController = require('../controllers/accountsController');
 const campaignsController = require('../controllers/campaignsController');
 const dashboardController = require('../controllers/dashboardController');
+const googleDatasets = require('../controllers/googleDatasetsController');
 const rulesController = require('../controllers/rulesController');
 const historyController = require('../controllers/historyController');
 const settingsController = require('../controllers/settingsController');
@@ -47,6 +48,14 @@ router.put('/rules/:id', authenticate, rulesController.updateRule);
 router.delete('/rules/:id', authenticate, rulesController.deleteRule);
 router.post('/rules/:id/run', authenticate, rulesController.runRule);
 router.post('/rules/:id/toggle', authenticate, rulesController.toggleRule);
+
+// ===== GOOGLE DATASETS =====
+router.get('/google-datasets', authenticate, googleDatasets.list);
+router.post('/google-datasets', authenticate, googleDatasets.save);
+router.put('/google-datasets/:id', authenticate, googleDatasets.save);
+router.delete('/google-datasets/:id', authenticate, googleDatasets.remove);
+router.get('/google-datasets/:id/preview', authenticate, googleDatasets.preview);
+router.post('/google-datasets/:id/sync', authenticate, googleDatasets.sync);
 
 // ===== HISTORY =====
 router.get('/history/audit', authenticate, historyController.getAuditLogs);

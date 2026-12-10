@@ -323,6 +323,32 @@ END$$;
 ALTER TABLE user_settings ALTER COLUMN sync_error_alert_enabled SET DEFAULT TRUE;
 UPDATE user_settings SET sync_error_alert_enabled = TRUE WHERE sync_error_alert_enabled = FALSE;
 
+CREATE TABLE IF NOT EXISTS google_datasets (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account_id INTEGER NOT NULL REFERENCES ad_accounts(id) ON DELETE CASCADE,
+  name VARCHAR(100) NOT NULL,
+  scope VARCHAR(20) NOT NULL CHECK (scope IN ('campaign', 'ad_group', 'ad')),
+  time_range VARCHAR(20) NOT NULL,
+  interval_minutes INTEGER NOT NULL CHECK (interval_minutes IN (5, 10, 15, 30, 60, 120, 360, 720, 1440)),
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  last_slot BIGINT,
+  last_attempt_at TIMESTAMPTZ,
+  running_since TIMESTAMPTZ,
+  last_success_at TIMESTAMPTZ,
+  last_error TEXT,
+  read_attempts INTEGER NOT NULL DEFAULT 0,
+  snapshot JSONB,
+  snapshot_range JSONB,
+  item_count INTEGER,
+  UNIQUE(account_id, scope, time_range)
+);
+
+CREATE TABLE IF NOT EXISTS google_dataset_backoff (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  retry_at TIMESTAMPTZ NOT NULL
+);
+
 -- Triggers
 DO $$
 BEGIN
