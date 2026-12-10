@@ -586,13 +586,13 @@ function RuleDebugList({ items, page, onPageChange, dataSource }) {
         </div>
       )}
       {items.slice(page * pageSize, (page + 1) * pageSize).map((detail, index) => (
-        <RuleDebugRow key={page * pageSize + index} d={detail} />
+        <RuleDebugRow key={page * pageSize + index} d={detail} dataSource={dataSource} />
       ))}
     </>
   );
 }
 
-function RuleDebugRow({ d }) {
+function RuleDebugRow({ d, dataSource }) {
   return (
                 <div className={`border rounded-lg p-3 text-sm ${
                   d.noTargets ? 'border-orange-300 bg-orange-50'
